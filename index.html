@@ -38,7 +38,7 @@
 <div class="bas">
   <h1 id="titre">Suivi en direct</h1>
   <p id="detail">Recherche de la position…</p>
-  <p class="urgence">Sans nouvelles et inquiet ? Appelle d'abord cette personne, puis le <a href="tel:112">112</a> (ou le <a href="tel:196">196</a> en mer).</p>
+  <p class="urgence">Sans nouvelles, tu t'inquiètes ? Appelle d'abord cette personne, puis le <a href="tel:112">112</a> (ou le <a href="tel:196">196</a> en mer).</p>
 </div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
@@ -76,33 +76,44 @@
         etat.classList.add('fini');
         return;
       }
-      const nom = s.pseudo || 'Le randonneur';
+      const nom = s.pseudo || 'Suivi en direct';
       document.getElementById('titre').textContent = s.titre ? `${nom} · ${s.titre}` : nom;
       if (!s.actif) {
         document.getElementById('etatTexte').textContent = 'Partage terminé';
-        document.getElementById('detail').textContent = 'Le partage de position est terminé (rando finie ou partage arrêté).';
+        document.getElementById('detail').textContent = 'Le partage de position est terminé (sortie finie ou partage arrêté).';
         etat.classList.add('fini');
         if (marqueur) { carte.removeLayer(marqueur); marqueur = null; }
         if (cercle) { carte.removeLayer(cercle); cercle = null; }
         return;
       }
-      document.getElementById('etatTexte').textContent = 'En direct';
-      etat.classList.remove('fini');
+      // « En direct » seulement si la position est fraîche : au-delà de 10 min,
+      // le téléphone n'a sans doute plus de réseau (29/12/2026).
+      const age = s.updated_at ? Date.now() - new Date(s.updated_at).getTime() : 0;
+      const ancienne = age >= 10 * 60000;
+      document.getElementById('etatTexte').textContent = ancienne ? 'Dernière position connue' : 'En direct';
+      etat.classList.toggle('fini', ancienne);
       if (s.lat == null) {
         document.getElementById('detail').textContent = 'Partage activé, en attente de la première position.';
         return;
       }
       const p = [s.lat, s.lon];
       if (!marqueur) marqueur = L.marker(p, { icon: L.divIcon({ className: '', html: '<div class="rando"></div>', iconSize: [26, 26], iconAnchor: [13, 13] }) }).addTo(carte);
-      else marqueur.setLatLng(p);
+      else {
+        // La carte suit la personne, sauf si on l'a déplacée ailleurs.
+        const avant = marqueur.getLatLng();
+        marqueur.setLatLng(p);
+        if (!avant.equals(p) && carte.getBounds().contains(avant)) carte.panTo(p);
+      }
       if (s.accuracy_m && s.accuracy_m > 20) {
         if (!cercle) cercle = L.circle(p, { radius: s.accuracy_m, color: '#E30613', weight: 1, fillOpacity: .08 }).addTo(carte);
         else cercle.setLatLng(p).setRadius(s.accuracy_m);
-      }
+      } else if (cercle) { carte.removeLayer(cercle); cercle = null; }
       if (premiere) { carte.setView(p, 15); premiere = false; }
       const maj = s.updated_at ? ilYa(new Date(s.updated_at)) : '';
-      const km = s.km != null ? ` · km ${String(Math.round(s.km * 10) / 10).replace('.', ',')}` : '';
-      document.getElementById('detail').textContent = `Dernière position ${maj}${km}. Mise à jour automatique.`;
+      const km = s.km != null ? ` · ${String(Math.round(s.km * 10) / 10).replace('.', ',')} km parcourus` : '';
+      document.getElementById('detail').textContent = `Dernière position ${maj}${km}. ` + (ancienne
+        ? "Sur le sentier, le téléphone n'a peut-être pas de réseau : la position repartira toute seule."
+        : 'Mise à jour automatique.');
     } catch (e) {
       document.getElementById('detail').textContent = 'Connexion impossible, nouvel essai dans 30 secondes.';
     }
